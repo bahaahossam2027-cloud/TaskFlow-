@@ -31,3 +31,5 @@ tests/
 .idea/
 
 npm-debug.log
+# Laravel generated bootstrap cache
+bootstrap/cache/*.php
