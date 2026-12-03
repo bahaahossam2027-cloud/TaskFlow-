@@ -1,0 +1,69 @@
+
+name: TaskFlow CI
+
+on:
+  push:
+    branches:
+      - main
+      - "feature/**"
+
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build-and-test:
+    name: Docker Build and Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Prepare Docker environment
+        run: |
+          cp .env.docker.example .env.docker
+
+          APP_KEY="base64:$(openssl rand -base64 32)"
+
+          sed -i "s|^APP_KEY=.*|APP_KEY=${APP_KEY}|" .env.docker
+
+      - name: Validate Docker Compose configuration
+        run: docker compose --env-file .env.docker config --quiet
+
+      - name: Build Docker image
+        run: docker compose --env-file .env.docker build
+
+      - name: Start application and database
+        run: docker compose --env-file .env.docker up -d --wait
+
+      - name: Run database migrations
+        run: |
+          docker compose --env-file .env.docker exec -T app php artisan migrate --force
+
+      - name: Verify migration status
+        run: |
+          docker compose --env-file .env.docker exec -T app php artisan migrate:status
+
+      - name: Test application health endpoint
+        run: |
+          curl --fail --retry 5 --retry-delay 5 http://127.0.0.1:8080/up
+
+      - name: Test application homepage
+        run: |
+          curl --fail --location http://127.0.0.1:8080/
+
+      - name: Show container status
+        run: docker compose --env-file .env.docker ps
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker compose --env-file .env.docker logs
+
+      - name: Clean up containers
+        if: always()
+        run: docker compose --env-file .env.docker down -v --remove-orphans
